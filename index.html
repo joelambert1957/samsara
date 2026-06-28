@@ -175,6 +175,21 @@
   .addchan button{border:1px solid var(--line);border-radius:7px;padding:0 12px;color:var(--ink-soft);font-size:18px;line-height:1}
   .addchan button:hover{border-color:var(--sage);color:var(--sage)}
 
+  /* ---------- PANTHEON ---------- */
+  .pan{display:flex;flex-direction:column;gap:9px;margin-top:14px}
+  .deity{display:flex;align-items:center;gap:12px}
+  .deity .emblem{width:44px;height:44px;border-radius:50%;flex-shrink:0;display:grid;place-items:center}
+  .deity .dmid{flex:1;min-width:0}
+  .deity .dname{font-family:'Fraunces',serif;font-size:15px;line-height:1.2}
+  .deity .ddomain{font-size:11.5px;color:var(--ink-soft);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .deity .dbar{height:5px;border-radius:3px;background:var(--line-soft);margin-top:6px;overflow:hidden}
+  .deity .dbar i{display:block;height:100%;border-radius:3px}
+  .deity .dprog{font-size:10.5px;color:var(--ink-faint);margin-top:4px}
+  .deity .dcount{font-family:'Fraunces',serif;font-size:30px;line-height:1;min-width:34px;text-align:right}
+  .pan-note{font-size:11.5px;color:var(--ink-faint);margin-top:14px;line-height:1.5;border-top:1px dashed var(--line);padding-top:12px}
+  .chan .dsel{font-size:11px;color:var(--ink-faint);background:none;border:1px solid var(--line);border-radius:6px;padding:3px 5px;outline:none;max-width:96px}
+  .chan .dsel:focus{border-color:var(--sage)}
+
   /* ---------- WEEK VIEW ---------- */
   #weekView{margin-top:26px;display:none}
   .weekgrid{display:grid;grid-template-columns:repeat(7,minmax(150px,1fr));gap:10px;overflow-x:auto;padding-bottom:8px}
@@ -286,6 +301,10 @@
           <div id="schedBody"></div>
         </div>
         <div class="panel">
+          <h2>Pantheon <span class="lite">offerings, assembled</span></h2>
+          <div id="pantheonBody"></div>
+        </div>
+        <div class="panel">
           <h2>Channels</h2>
           <div class="chan-list" id="chanList"></div>
           <div class="addchan">
@@ -357,9 +376,9 @@ function load(){
   catch(e){ console.warn("load failed", e); }
   return {
     channels:[
-      {id:cid(),name:"Deep work",color:"#4F6F5E"},
-      {id:cid(),name:"Admin",color:"#B07B4E"},
-      {id:cid(),name:"Personal",color:"#7B6FA8"},
+      {id:cid(),name:"Deep work",color:"#4F6F5E",deity:"indra"},
+      {id:cid(),name:"Admin",color:"#B07B4E",deity:"varuna"},
+      {id:cid(),name:"Personal",color:"#7B6FA8",deity:"mitra"},
     ],
     days:{}, settings:{clientId:"", view:"day"}
   };
@@ -368,7 +387,17 @@ function migrate(s){
   s.channels ||= []; s.days ||= {}; s.settings ||= {};
   if(s.settings.clientId===undefined) s.settings.clientId="";
   if(!s.settings.view) s.settings.view="day";
+  s.channels.forEach(c=>{ if(c.deity===undefined) c.deity=guessDeity(c.name); });
   return s;
+}
+function guessDeity(name){
+  const n=(name||"").toLowerCase();
+  if(/deep|breakthrough|hard|research/.test(n)) return "indra";
+  if(/focus|writing|study|practice/.test(n)) return "surya";
+  if(/creat|art|story|book|podcast|music|design/.test(n)) return "saraswati";
+  if(/admin|order|finance|tax|logist|ops/.test(n)) return "varuna";
+  if(/communit|organ|people|relation|outreach|festival|dinner/.test(n)) return "mitra";
+  return null;
 }
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){ toast("Couldn't save — storage may be full or blocked."); } }
 
@@ -397,7 +426,7 @@ function render(){
     document.getElementById("weekView").style.display="none";
     document.getElementById("dayView").style.display="block";
     renderDayHead(); renderTasks(); renderChannelSelect();
-    renderChannels(); renderCarry(); renderReflection(); renderSchedule();
+    renderChannels(); renderCarry(); renderReflection(); renderSchedule(); renderPantheon();
   }
 }
 
@@ -550,12 +579,15 @@ function renderChannels(){
   state.channels.forEach(c=>{
     const cnt=countChannel(c.id);
     const row=document.createElement("div"); row.className="chan";
+    const deityOpts=`<option value="">— deity —</option>`+DEITY_ORDER.map(k=>`<option value="${k}" ${c.deity===k?"selected":""}>${DEITIES[k].name}</option>`).join("");
     row.innerHTML=`
       <span class="swatch" style="background:${c.color}" title="Change colour"></span>
       <span class="cname" contenteditable="true" spellcheck="false">${escapeHtml(c.name)}</span>
+      <select class="dsel" title="Assign a deity">${deityOpts}</select>
       <span class="cnt">${cnt||""}</span>
       <button class="iconbtn del" title="Remove"><svg viewBox="0 0 16 16"><path d="M4 8h8"/></svg></button>`;
     row.querySelector(".swatch").onclick=()=>{ const i=PALETTE.indexOf(c.color); c.color=PALETTE[(i+1)%PALETTE.length]; save(); render(); };
+    row.querySelector(".dsel").onchange=e=>{ c.deity=e.target.value||null; save(); render(); };
     const nm=row.querySelector(".cname");
     nm.onblur=()=>{ const v=nm.textContent.trim(); if(v){c.name=v;} save(); render(); };
     nm.onkeydown=e=>{ if(e.key==="Enter"){e.preventDefault();nm.blur();} };
@@ -585,7 +617,72 @@ document.getElementById("addTask").onclick=addTask;
 document.getElementById("taskInput").onkeydown=e=>{ if(e.key==="Enter")addTask(); };
 document.getElementById("taskEst").onkeydown=e=>{ if(e.key==="Enter")addTask(); };
 
-/* ============ SCHEDULE GRID (time-boxing) ============ */
+/* ============ PANTHEON (Vedic offerings) ============ */
+const MANIFEST_AT = 3; // offerings per deity manifestation
+const DEITIES = {
+  indra:     {name:"Indra",     domain:"Deep work · the vajra that breaks through", color:"#B07B4E", tint:"#F0E2D2"},
+  surya:     {name:"Surya",     domain:"Focused work · the sun's steady course",     color:"#C8923E", tint:"#F3E7CE"},
+  saraswati: {name:"Saraswati", domain:"Creative work · speech, art, the page",      color:"#7B6FA8", tint:"#E7E3F0"},
+  mitra:     {name:"Mitra",     domain:"Community · friendship, the bond kept",      color:"#5A7D9A", tint:"#E2E9F0"},
+  varuna:    {name:"Varuna",    domain:"Order · oaths kept, the waters",             color:"#3F6E5E", tint:"#DCE7E0"},
+  ushas:     {name:"Ushas",     domain:"Dawn · showing up, the day closed well",     color:"#C46A6A", tint:"#F2DEDE"},
+};
+const DEITY_ORDER = ["indra","surya","saraswati","mitra","varuna","ushas"];
+
+function emblem(key,color){
+  const C=`stroke="${color}" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"`;
+  switch(key){
+    case "surya": return `<svg viewBox="0 0 40 40" width="24" height="24"><circle cx="20" cy="20" r="6" ${C}/>
+      <g ${C}><line x1="20" y1="9" x2="20" y2="5"/><line x1="20" y1="31" x2="20" y2="35"/><line x1="9" y1="20" x2="5" y2="20"/><line x1="31" y1="20" x2="35" y2="20"/>
+      <line x1="12.5" y1="12.5" x2="9.7" y2="9.7"/><line x1="27.5" y1="12.5" x2="30.3" y2="9.7"/><line x1="12.5" y1="27.5" x2="9.7" y2="30.3"/><line x1="27.5" y1="27.5" x2="30.3" y2="30.3"/></g></svg>`;
+    case "indra": return `<svg viewBox="0 0 40 40" width="24" height="24"><g ${C}><line x1="10" y1="20" x2="30" y2="20"/>
+      <line x1="10" y1="20" x2="4" y2="20"/><path d="M10 20 Q6 14 2 15"/><path d="M10 20 Q6 26 2 25"/>
+      <line x1="30" y1="20" x2="36" y2="20"/><path d="M30 20 Q34 14 38 15"/><path d="M30 20 Q34 26 38 25"/></g>
+      <circle cx="20" cy="20" r="2.6" fill="${color}"/></svg>`;
+    case "saraswati": return `<svg viewBox="0 0 40 40" width="24" height="24"><g stroke="${color}" stroke-width="1.4" fill="${color}22" stroke-linejoin="round">
+      <path d="M20 32 Q13 18 20 6 Q27 18 20 32 Z"/><path d="M20 32 Q5 23 7 11 Q17 21 20 32 Z"/><path d="M20 32 Q35 23 33 11 Q23 21 20 32 Z"/>
+      <path d="M20 32 Q2 30 2 20 Q14 26 20 32 Z"/><path d="M20 32 Q38 30 38 20 Q26 26 20 32 Z"/></g></svg>`;
+    case "mitra": return `<svg viewBox="0 0 40 40" width="24" height="24"><circle cx="15" cy="20" r="8" ${C}/><circle cx="25" cy="20" r="8" ${C}/></svg>`;
+    case "varuna": return `<svg viewBox="0 0 40 40" width="24" height="24"><g ${C}><path d="M6 14 Q11 10 16 14 Q21 18 26 14 Q31 10 34 14"/><path d="M6 20 Q11 16 16 20 Q21 24 26 20 Q31 16 34 20"/><path d="M6 26 Q11 22 16 26 Q21 30 26 26 Q31 22 34 26"/></g></svg>`;
+    case "ushas": return `<svg viewBox="0 0 40 40" width="24" height="24"><g ${C}><line x1="6" y1="27" x2="34" y2="27"/><path d="M11 27 A9 9 0 0 1 29 27"/>
+      <line x1="20" y1="13" x2="20" y2="9"/><line x1="11" y1="17" x2="8.5" y2="14.5"/><line x1="29" y1="17" x2="31.5" y2="14.5"/></g></svg>`;
+  }
+  return "";
+}
+
+function deityOfferings(key){
+  if(key==="ushas"){ let n=0; for(const k in state.days){ if((state.days[k].reflection||"").trim()) n++; } return n; }
+  const chans=state.channels.filter(c=>c.deity===key).map(c=>c.id);
+  if(!chans.length) return 0;
+  let n=0; for(const k in state.days){ state.days[k].tasks.forEach(t=>{ if(t.done && chans.includes(t.channelId)) n++; }); }
+  return n;
+}
+
+function renderPantheon(){
+  const body=document.getElementById("pantheonBody");
+  const active=DEITY_ORDER.filter(k=> k==="ushas" || state.channels.some(c=>c.deity===k));
+  let rows="";
+  active.forEach(k=>{
+    const d=DEITIES[k];
+    const off=deityOfferings(k);
+    const count=Math.floor(off/MANIFEST_AT);
+    const prog=off%MANIFEST_AT;
+    const pct=Math.round(prog/MANIFEST_AT*100);
+    rows+=`<div class="deity">
+      <div class="emblem" style="background:${d.tint}">${emblem(k,d.color)}</div>
+      <div class="dmid">
+        <div class="dname">${d.name}</div>
+        <div class="ddomain">${d.domain}</div>
+        <div class="dbar"><i style="width:${pct}%;background:${d.color}"></i></div>
+        <div class="dprog">${prog} of ${MANIFEST_AT} offerings toward the next</div>
+      </div>
+      <div class="dcount" style="color:${d.color}">${count}</div>
+    </div>`;
+  });
+  body.innerHTML = rows + `<div class="pan-note">Each finished task is an offering to its channel's deity; Ushas answers to your Shutdown note. Every ${MANIFEST_AT}th calls the deity to you again.</div>`;
+}
+
+
 function buildSchedule(){
   const timed=[], allday=[];
   // time-boxed tasks
