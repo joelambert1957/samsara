@@ -40,6 +40,8 @@
 
   .ghost-btn{font-size:13px;color:var(--ink-soft);padding:7px 12px;border-radius:8px;border:1px solid transparent;transition:.15s}
   .ghost-btn:hover{background:var(--paper-2);color:var(--ink)}
+  .ghost-btn.due{color:#8a5a2e;background:var(--clay-soft);border-color:rgba(176,123,78,.3)}
+  .ghost-btn.due:hover{background:var(--clay-soft)}
 
   .weekrow{display:flex;align-items:center;gap:14px;padding:18px 0 6px}
   .navbtn{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;color:var(--ink-soft);transition:.15s;border:1px solid var(--line);background:var(--raised)}
@@ -252,6 +254,7 @@
         <button data-view="day" class="on">Day</button>
         <button data-view="week">Week</button>
       </span>
+      <button class="ghost-btn" id="backupStatus" style="display:none" title="Downloads a JSON backup of everything — your data lives only in this browser, so back up every week or so"></button>
       <button class="ghost-btn" id="exportBtn">Export</button>
       <button class="ghost-btn" id="importBtn">Import</button>
       <input type="file" id="importFile" accept="application/json" hidden>
@@ -353,6 +356,7 @@
 const KEY = "day.planner.v1";
 const CAL_SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
 const PX_PER_HOUR = 56;
+const BACKUP_DUE_DAYS = 7;
 const GRID_DEFAULT_START = 7;   // 7am
 const GRID_DEFAULT_END   = 22;  // 10pm
 
@@ -380,13 +384,14 @@ function load(){
       {id:cid(),name:"Admin",color:"#B07B4E",deity:"varuna"},
       {id:cid(),name:"Personal",color:"#7B6FA8",deity:"mitra"},
     ],
-    days:{}, settings:{clientId:"", view:"day"}
+    days:{}, settings:{clientId:"", view:"day", lastBackup:null}
   };
 }
 function migrate(s){
   s.channels ||= []; s.days ||= {}; s.settings ||= {};
   if(s.settings.clientId===undefined) s.settings.clientId="";
   if(!s.settings.view) s.settings.view="day";
+  if(s.settings.lastBackup===undefined) s.settings.lastBackup=null;
   s.channels.forEach(c=>{ if(c.deity===undefined) c.deity=guessDeity(c.name); });
   return s;
 }
@@ -418,6 +423,7 @@ function day(ds){ if(!state.days[ds]) state.days[ds]={tasks:[],reflection:""}; r
 function render(){
   renderViewToggle();
   renderWeekStrip();
+  renderBackupStatus();
   if(state.settings.view==="week"){
     document.getElementById("dayView").style.display="none";
     document.getElementById("weekView").style.display="block";
@@ -434,6 +440,18 @@ function renderViewToggle(){
   document.querySelectorAll("#viewSeg button").forEach(b=>{
     b.classList.toggle("on", b.dataset.view===state.settings.view);
   });
+}
+
+function renderBackupStatus(){
+  const el=document.getElementById("backupStatus"); if(!el) return;
+  const hasData = Object.values(state.days).some(d=>d.tasks.length || (d.reflection||"").trim());
+  if(!hasData){ el.style.display="none"; return; }
+  el.style.display="";
+  const last = state.settings.lastBackup ? new Date(state.settings.lastBackup) : null;
+  const days = last ? Math.floor((Date.now()-last.getTime())/86400000) : null;
+  const overdue = days===null || days>=BACKUP_DUE_DAYS;
+  el.textContent = days===null ? "Back up now" : overdue ? `Back up now · ${days}d ago` : `Backed up ${days===0?"today":days+"d ago"}`;
+  el.classList.toggle("due", overdue);
 }
 
 function renderWeekStrip(){
@@ -904,12 +922,16 @@ document.getElementById("saveClientId").onclick=()=>{
 };
 
 /* export / import */
-document.getElementById("exportBtn").onclick=()=>{
+function doExport(){
   const blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"});
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
   a.download="day-planner-"+todayStr()+".json"; a.click(); URL.revokeObjectURL(a.href);
+  state.settings.lastBackup=new Date().toISOString();
+  save(); renderBackupStatus();
   toast("Backup downloaded.");
-};
+}
+document.getElementById("exportBtn").onclick=doExport;
+document.getElementById("backupStatus").onclick=doExport;
 document.getElementById("importBtn").onclick=()=>document.getElementById("importFile").click();
 document.getElementById("importFile").onchange=e=>{
   const f=e.target.files[0]; if(!f)return;
